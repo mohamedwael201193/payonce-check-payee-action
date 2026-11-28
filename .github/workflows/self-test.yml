@@ -1,0 +1,61 @@
+name: self-test
+# Runs this action against the live PayOnce API on every push and daily. Nothing is paid; no secrets.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 5 * * *'
+permissions:
+  contents: read
+jobs:
+  self-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: wake the API (Render free tier sleeps)
+        run: for i in 1 2 3 4 5 6; do curl -fsS -m 40 https://payonce-api-n98a.onrender.com/api/status >/dev/null && break; sleep 10; done
+
+      - name: node unit test of the decision text (offline)
+        run: node --test test/
+
+      - name: url mode, PayOnce's own seller (labelled stand-in name) -> match
+        id: own
+        uses: ./
+        with:
+          url: https://payonce-api-n98a.onrender.com/api/x402/check-payee?payee=4gedLUopV5kUSqNBhsdeBDz3ffztkayNFe4hUpHCngEQmGjtin&name=Nour%20Design%20Studio
+          name: PayOnce Labs
+          fail-on: no_match
+      - name: assert the outputs
+        run: |
+          test "${{ steps.own.outputs.outcome }}" = "match"
+          test "${{ steps.own.outputs.pay-to }}" = "42jaZZgd69oXcGWPNjCjYfcbe4Z2fyewYAwyfFBHZLqVzmRjNB"
+          test "${{ steps.own.outputs.price-ccd }}" = "0.01"
+
+      - name: payee mode, an account with no name proof -> not_possible, and fail-on no_match lets it through
+        id: nameless
+        uses: ./
+        with:
+          payee: 4gedLUopV5kUSqNBhsdeBDz3ffztkayNFe4hUpHCngEQmGjtin
+          name: Nour Design Studio
+          fail-on: no_match
+      - run: test "${{ steps.nameless.outputs.outcome }}" = "not_possible"
+
+      - name: the default fail-on must FAIL the step for not_possible (a gate that never fails is not a gate)
+        id: gate
+        uses: ./
+        continue-on-error: true
+        with:
+          payee: 4gedLUopV5kUSqNBhsdeBDz3ffztkayNFe4hUpHCngEQmGjtin
+          name: Nour Design Studio
+      - run: test "${{ steps.gate.outcome }}" = "failure"
+
+      - name: a wrong name for a bound payee must FAIL (no_match)
+        id: wrong
+        uses: ./
+        continue-on-error: true
+        with:
+          url: https://payonce-api-n98a.onrender.com/api/x402/check-payee?payee=4gedLUopV5kUSqNBhsdeBDz3ffztkayNFe4hUpHCngEQmGjtin&name=Nour%20Design%20Studio
+          name: Someone Else Ltd
+          fail-on: no_match
+      - run: test "${{ steps.wrong.outcome }}" = "failure"
