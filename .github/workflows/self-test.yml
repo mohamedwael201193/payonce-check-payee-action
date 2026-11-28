@@ -17,7 +17,7 @@ jobs:
         run: for i in 1 2 3 4 5 6; do curl -fsS -m 40 https://payonce-api-n98a.onrender.com/api/status >/dev/null && break; sleep 10; done
 
       - name: node unit test of the decision text (offline)
-        run: node --test test/
+        run: node --test test/*.test.mjs
 
       - name: url mode, PayOnce's own seller (labelled stand-in name) -> match
         id: own
